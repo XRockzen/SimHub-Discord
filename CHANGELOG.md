@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.0
+
+- Interface refaite : menu à gauche et une page par sujet (Volume, Raccourcis, Commandes, Connexion), dans le même style que les autres plugins.
+- Les boutons s'associent directement dans le plugin, avec le contrôle natif de SimHub. Seul le push-to-talk reste à associer dans Controls and events.
+- Le volume de Discord et l'état de la connexion se lisent dans le menu, et se mettent à jour tout seuls.
+- Quand quelque chose bloque, le plugin dit quoi et comment y remédier.
+- Les réglages et les boutons déjà associés sont conservés.
+
 ## v1.1.1
 
 - Le logo Discord remplace l'icône par défaut dans le menu de gauche de SimHub.

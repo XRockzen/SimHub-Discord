@@ -78,6 +78,9 @@ namespace User.DiscordControl
         public string   UserName         { get; private set; }
         public string   GrantedScopes    { get; private set; }
 
+        /// <summary>Ce qui empêche la connexion, à montrer à l'utilisateur ; null si tout va bien.</summary>
+        public string   Problem          { get; private set; }
+
         public bool IsReady { get { return State == RpcState.Ready; } }
 
         public DiscordRpcClient(IDiscordRpcStore store, Action<string> logSink,
@@ -98,6 +101,7 @@ namespace User.DiscordControl
         public void Connect(bool allowAuthorize)
         {
             _allowAuthorize = allowAuthorize;
+            Problem = null;
             _wanted = true;
             if (_thread == null)
             {
@@ -110,6 +114,7 @@ namespace User.DiscordControl
         public void Disconnect()
         {
             _wanted = false;
+            Problem = null;
             ClosePipe();
             _wake.Set();
         }
@@ -146,7 +151,11 @@ namespace User.DiscordControl
                 }
                 catch (Exception ex)
                 {
-                    if (_wanted && !_stopping) Log("Connexion perdue : " + ex.Message);
+                    if (_wanted && !_stopping)
+                    {
+                        Log("Connexion perdue : " + ex.Message);
+                        Problem = "Discord ne répond pas. Lancez-le : la connexion se fera toute seule.";
+                    }
                 }
                 finally
                 {
@@ -225,6 +234,7 @@ namespace User.DiscordControl
             if (code >= 4000)
             {
                 Log(string.Format("Refusé par Discord ({0}) : {1}", code, message));
+                Problem = code == 4000 ? "Discord ne reconnaît pas ce Client ID. Vérifiez-le." : "Discord a refusé la connexion : " + message;
                 _wanted = false;
             }
             throw new IOException(string.Format("fermeture par Discord ({0}) {1}", code, message));
@@ -364,33 +374,34 @@ namespace User.DiscordControl
         {
             if (!_allowAuthorize)
             {
-                GiveUpAuthorization("Autorisation requise : clique sur Connecter");
+                GiveUpAuthorization("Discord demande une nouvelle autorisation. Reconnectez-vous.");
                 return;
             }
             _allowAuthorize = false;
 
             if (string.IsNullOrEmpty(_store.ClientSecret))
             {
-                GiveUpAuthorization("Secret de l'application manquant");
+                GiveUpAuthorization("Il manque le Client secret. Renseignez-le, puis reconnectez-vous.");
                 return;
             }
 
             State = RpcState.WaitingForAuthorization;
-            Log("Demande d'autorisation : valide la fenêtre dans Discord");
+            Log("Demande d'autorisation envoyée à Discord");
 
             var scopes = new JArray(_store.Scopes.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Cast<object>().ToArray());
             Send("AUTHORIZE", new JObject { { "client_id", _store.ClientId }, { "scopes", scopes } }, null, (data, error) =>
             {
                 if (error != null)
                 {
-                    GiveUpAuthorization("Autorisation refusée : " + error);
+                    Log("Autorisation refusée : " + error);
+                    GiveUpAuthorization("Discord n'a pas donné l'autorisation. Recommencez, avec rpc seul dans les droits demandés si besoin.");
                     return;
                 }
 
                 if (ExchangeCode((string)data["code"]))
                     Authenticate();
                 else
-                    GiveUpAuthorization("Échange du code d'autorisation impossible");
+                    GiveUpAuthorization("Discord a refusé l'application. Vérifiez le Client secret et la redirection http://localhost.");
             });
         }
 
@@ -412,7 +423,7 @@ namespace User.DiscordControl
                 }
 
                 ClearTokens();
-                GiveUpAuthorization("Autorisation requise : clique sur Connecter");
+                GiveUpAuthorization("Discord demande une nouvelle autorisation. Reconnectez-vous.");
             });
         }
 
@@ -423,6 +434,7 @@ namespace User.DiscordControl
             var scopes = data["scopes"] as JArray;
             GrantedScopes = scopes != null ? string.Join(" ", scopes.Select(s => (string)s)) : "";
             State = RpcState.Ready;
+            Problem = null;
             Log(string.Format("Connecté : {0} (droits : {1})", UserName, GrantedScopes));
 
             Subscribe("VOICE_SETTINGS_UPDATE");
@@ -446,6 +458,7 @@ namespace User.DiscordControl
         private void GiveUpAuthorization(string message)
         {
             Log(message);
+            Problem = message;
             State = RpcState.NeedsAuthorization;
             _wanted = false;
             ClosePipe();
